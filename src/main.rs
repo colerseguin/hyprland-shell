@@ -12,6 +12,7 @@ use crate::{
 mod assets;
 mod bar;
 mod command_space;
+mod command_view;
 mod hyprland;
 mod state;
 

@@ -1,12 +1,14 @@
 use anyhow::Error;
 use gpui::{
-    App, AppContext, Context, Entity, Global, Point, Render, Styled, WindowHandle, WindowOptions,
-    div,
+    AppContext, Context, Entity, Global, Render, Styled, WindowHandle, WindowOptions, div,
     layer_shell::{Anchor, Layer, LayerShellOptions},
     point, px, rgb,
 };
 
-use crate::hyprland::{HyprlandEvent, get_hypr_entity};
+use crate::{
+    command_view::{CommandView, CommandViewGlobal},
+    hyprland::{HyprlandEvent, get_hypr_entity},
+};
 
 pub struct CommandSpaceGlobal(pub Entity<CommandSpace>);
 
@@ -14,7 +16,7 @@ impl Global for CommandSpaceGlobal {}
 
 pub struct CommandSpace {
     open: bool,
-    window_handle: Option<WindowHandle<CommandView>>,
+    pub window_handle: Option<WindowHandle<CommandView>>,
 }
 
 impl CommandSpace {
@@ -66,28 +68,6 @@ impl CommandSpace {
     }
 }
 
-struct CommandView {}
-
-trait CommandMap<T> {
-    fn map_command(cx: &mut Context<T>) -> Option<CommandView>;
-}
-
-impl CommandView {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        Self {}
-    }
-}
-
-impl Render for CommandView {
-    fn render(
-        &mut self,
-        window: &mut gpui::Window,
-        cx: &mut Context<Self>,
-    ) -> impl gpui::IntoElement {
-        div().bg(rgb(0x2d353b))
-    }
-}
-
 fn open_command_view(cx: &mut Context<CommandSpace>) -> Result<WindowHandle<CommandView>, Error> {
     let window_options = WindowOptions {
         titlebar: None,
@@ -108,5 +88,15 @@ fn open_command_view(cx: &mut Context<CommandSpace>) -> Result<WindowHandle<Comm
         ..Default::default()
     };
 
-    cx.open_window(window_options, |_, cx| cx.new(|cx| CommandView::new(cx)))
+    cx.open_window(window_options, |window, cx| {
+        let command_view_entity = cx.new(|cx| CommandView::new(cx, window));
+
+        cx.set_global(CommandViewGlobal(command_view_entity.clone()));
+
+        command_view_entity
+    })
+}
+
+pub fn get_command_space_global<T>(cx: &mut Context<T>) -> Entity<CommandSpace> {
+    cx.global::<CommandSpaceGlobal>().0.clone()
 }

@@ -1,0 +1,108 @@
+use gpui::{
+    AnyView, AppContext, Context, Entity, EventEmitter, FocusHandle, Global, InteractiveElement,
+    KeyDownEvent, ParentElement, Render, Styled, Window, div, rgb,
+};
+
+pub struct CommandMenu {
+    options: Vec<(&'static str, &'static str)>,
+}
+
+impl CommandMenu {
+    pub fn new(cx: &mut Context<Self>, command_view: &Entity<CommandView>) -> Self {
+        let options = vec![("w", "workspaces"), ("q", "quit")];
+        let _subscription = cx
+            .subscribe(
+                command_view,
+                |_this, _emitter, event: &CommandKeyEvent, _cx| {
+                    if let CommandKeyEvent::Character(c) = event {
+                        match c.as_str() {
+                            "w" => println!("workspaces!"),
+                            _ => {}
+                        }
+                    }
+                },
+            )
+            .detach();
+
+        Self { options }
+    }
+}
+
+impl Render for CommandMenu {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        div()
+            .flex()
+            .gap_y_2()
+            .flex_col()
+            .justify_center()
+            .items_center()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_y_2()
+                    .children(self.options.iter().map(|(key, label)| {
+                        div()
+                            .flex()
+                            .flex_row()
+                            .child(div().w_8().child(*key))
+                            .child(div().child(*label))
+                    })),
+            )
+    }
+}
+
+pub enum CommandKeyEvent {
+    Character(String),
+    Exit,
+}
+
+pub struct CommandView {
+    view_entity: AnyView,
+    focus_handle: FocusHandle,
+}
+
+impl EventEmitter<CommandKeyEvent> for CommandView {}
+
+pub struct CommandViewGlobal(pub Entity<CommandView>);
+
+impl Global for CommandViewGlobal {}
+
+impl CommandView {
+    pub fn new(cx: &mut Context<Self>, window: &mut Window) -> Self {
+        let this = cx.entity();
+        let command_menu = cx.new(|cx| CommandMenu::new(cx, &this));
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle, cx);
+
+        Self {
+            view_entity: command_menu.into(),
+            focus_handle,
+        }
+    }
+}
+
+impl Render for CommandView {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> impl gpui::IntoElement {
+        div()
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|_this, event: &KeyDownEvent, _window, cx| {
+                let event = match event.keystroke.key.as_str() {
+                    "q" => CommandKeyEvent::Exit,
+                    _ => CommandKeyEvent::Character(event.keystroke.key.clone()),
+                };
+
+                cx.emit(event);
+            }))
+            .bg(rgb(0x2d353b))
+            .child(self.view_entity.clone())
+    }
+}
