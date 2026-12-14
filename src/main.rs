@@ -9,6 +9,7 @@ use crate::{
     hyprland::{HyprEntity, HyprlandGlobal},
 };
 
+mod app_launcher;
 mod assets;
 mod bar;
 mod command_space;
