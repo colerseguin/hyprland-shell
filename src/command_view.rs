@@ -56,6 +56,7 @@ impl Render for CommandMenu {
                     .children(self.options.iter().map(|(key, label)| {
                         div()
                             .flex()
+                            .text_color(rgb(0xd3c6aa))
                             .flex_row()
                             .child(div().w_8().child(*key))
                             .child(div().child(*label))
@@ -67,6 +68,10 @@ impl Render for CommandMenu {
 pub enum CommandKeyEvent {
     Character(String),
     Exit,
+    Backspace,
+    Enter,
+    Escape,
+    Space,
 }
 
 pub struct CommandView {
@@ -92,6 +97,31 @@ impl CommandView {
             focus_handle,
         }
     }
+
+    pub fn map_key_event(key_event: &KeyDownEvent) -> CommandKeyEvent {
+        let modifiers = key_event.keystroke.modifiers;
+        let key = key_event.keystroke.key.clone();
+
+        println!("{}", &key);
+
+        let event = if key.len() > 1 {
+            match key.as_str() {
+                "backspace" => CommandKeyEvent::Backspace,
+                "enter" => CommandKeyEvent::Enter,
+                "escape" => CommandKeyEvent::Escape,
+                "space" => CommandKeyEvent::Space,
+                _ => CommandKeyEvent::Character(key),
+            }
+        } else {
+            if modifiers.shift {
+                CommandKeyEvent::Character(key.to_uppercase())
+            } else {
+                CommandKeyEvent::Character(key)
+            }
+        };
+
+        event
+    }
 }
 
 impl Render for CommandView {
@@ -103,10 +133,7 @@ impl Render for CommandView {
         div()
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(|_this, event: &KeyDownEvent, _window, cx| {
-                let event = match event.keystroke.key.as_str() {
-                    "q" => CommandKeyEvent::Exit,
-                    _ => CommandKeyEvent::Character(event.keystroke.key.clone()),
-                };
+                let event = CommandView::map_key_event(event);
 
                 cx.emit(event);
             }))

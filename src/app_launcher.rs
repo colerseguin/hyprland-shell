@@ -5,12 +5,25 @@ use gpui::{
 };
 use hyprland::dispatch::{Dispatch, DispatchType};
 
-use crate::command_view::{CommandKeyEvent, CommandView};
+use crate::{
+    command_space::get_command_space_global,
+    command_view::{CommandKeyEvent, CommandView},
+};
+
+const VISIBLE_APPS: usize = 14;
+
+enum LauncherFocus {
+    List,
+    Search,
+}
 
 pub struct AppLauncher {
     selected: usize,
     apps: Vec<DesktopEntry>,
     locales: Vec<String>,
+    scroll_offset: usize,
+    focus: LauncherFocus,
+    search_val: String,
 }
 
 impl AppLauncher {
@@ -22,55 +35,108 @@ impl AppLauncher {
             .collect();
 
         let _subscription = cx
-            .subscribe(&cmd_view, |this, _emitter, event: &CommandKeyEvent, cx| {
-                if let CommandKeyEvent::Character(c) = event {
-                    match c.as_str() {
-                        "j" => {
-                            if this.apps.len() == 0 {
-                                return;
-                            }
-                            if this.selected == this.apps.len() - 1 {
-                                this.selected = 0;
-                            } else {
-                                this.selected += 1;
-                            }
-                            cx.notify();
-                        }
-                        "k" => {
-                            if this.apps.len() == 0 {
-                                return;
-                            }
-                            if this.selected == 0 {
-                                this.selected = this.apps.len() - 1;
-                                cx.notify();
-                            } else {
-                                this.selected -= 1;
+            .subscribe(
+                &cmd_view,
+                |this, _emitter, event: &CommandKeyEvent, cx| match this.focus {
+                    LauncherFocus::List => match event {
+                        CommandKeyEvent::Character(c) => match c.as_str() {
+                            "j" => {
+                                this.select_next();
                                 cx.notify();
                             }
-                        }
-                        "enter" => {
-                            this.launched_selected();
+                            "k" => {
+                                this.select_prev();
+                                cx.notify();
+                            }
+                            "/" => this.focus = LauncherFocus::Search,
+                            _ => {}
+                        },
+                        CommandKeyEvent::Enter => {
+                            if this.launched_selected() {
+                                get_command_space_global(cx)
+                                    .update(cx, |cmd_space, cx| cmd_space.close(cx));
+                            }
                         }
                         _ => {}
-                    }
-                }
-            })
+                    },
+                    LauncherFocus::Search => match event {
+                        CommandKeyEvent::Character(c) => {
+                            this.search_val.push_str(c);
+                            cx.notify();
+                        }
+                        CommandKeyEvent::Backspace => {
+                            this.search_val.pop();
+                            cx.notify();
+                        }
+                        CommandKeyEvent::Space => {
+                            this.search_val.push(' ');
+                        }
+                        CommandKeyEvent::Escape => {
+                            this.focus = LauncherFocus::List;
+                        }
+                        _ => {}
+                    },
+                },
+            )
             .detach();
 
         Self {
             selected: 0,
             apps,
             locales,
+            scroll_offset: 0,
+            focus: LauncherFocus::List,
+            search_val: "".to_string(),
         }
     }
 
-    pub fn launched_selected(&self) {
-        let Some(app) = self.apps.get(self.selected) else {
+    pub fn select_next(&mut self) {
+        if self.apps.is_empty() {
             return;
+        }
+        self.selected = (self.selected + 1) % self.apps.len();
+        self.ensure_selected_visible();
+    }
+
+    pub fn select_prev(&mut self) {
+        if self.apps.is_empty() {
+            return;
+        }
+        self.selected = self.selected.checked_sub(1).unwrap_or(self.apps.len() - 1);
+        self.ensure_selected_visible();
+    }
+
+    fn ensure_selected_visible(&mut self) {
+        if self.selected < self.scroll_offset {
+            self.scroll_offset = self.selected;
+        } else if self.selected >= self.scroll_offset + VISIBLE_APPS {
+            self.scroll_offset = self.selected + 1 - VISIBLE_APPS;
+        }
+    }
+
+    pub fn filter_applications(&self, app: &DesktopEntry) -> bool {
+        let name = app
+            .name(&self.locales)
+            .map(|n| n.into_owned())
+            .unwrap_or_else(|| app.appid.clone());
+
+        if name
+            .to_uppercase()
+            .contains(&self.search_val.clone().to_uppercase())
+        {
+            return true;
+        } else {
+            return false;
+        };
+    }
+
+    pub fn launched_selected(&self) -> bool {
+        let Some(app) = self.apps.get(self.selected) else {
+            return false;
         };
         let Some(raw) = app.exec() else {
             tracing::error!("Application didn't have an exec command");
-            return;
+            return false;
         };
 
         let cmd = AppLauncher::strip_code_fields(raw);
@@ -78,7 +144,10 @@ impl AppLauncher {
 
         if let Err(err) = Dispatch::call(DispatchType::Custom(&lua, "")) {
             tracing::error!("Failed to launch {cmd:?}: {err}");
+            return false;
         }
+
+        true
     }
 
     fn lua_escape(s: &str) -> String {
@@ -122,18 +191,36 @@ impl Render for AppLauncher {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> impl gpui::IntoElement {
-        div().flex().gap_y_2().flex_col().justify_center().children(
-            self.apps.iter().enumerate().map(|(i, app)| {
-                let name = app
-                    .name(&self.locales)
-                    .map(|n| n.into_owned())
-                    .unwrap_or_else(|| app.appid.clone());
-
+        div()
+            .flex()
+            .gap_y_2()
+            .flex_col()
+            .justify_center()
+            .child(
                 div()
-                    .px_2()
-                    .when(i == self.selected, |d| d.bg(rgb(0x475258)))
-                    .child(name)
-            }),
-        )
+                    .child(format!(": {}", self.search_val))
+                    .border_2()
+                    .border_color(rgb(0xd3c6aa)),
+            )
+            .children(
+                self.apps
+                    .iter()
+                    .enumerate()
+                    .skip(self.scroll_offset)
+                    .filter(|(_, app)| self.filter_applications(app))
+                    .take(VISIBLE_APPS)
+                    .map(|(i, app)| {
+                        let name = app
+                            .name(&self.locales)
+                            .map(|n| n.into_owned())
+                            .unwrap_or_else(|| app.appid.clone());
+
+                        div()
+                            .text_color(rgb(0xd3c6aa))
+                            .px_2()
+                            .when(i == self.selected, |d| d.bg(rgb(0x475258)))
+                            .child(name)
+                    }),
+            )
     }
 }

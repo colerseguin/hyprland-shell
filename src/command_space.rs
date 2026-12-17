@@ -15,7 +15,6 @@ pub struct CommandSpaceGlobal(pub Entity<CommandSpace>);
 impl Global for CommandSpaceGlobal {}
 
 pub struct CommandSpace {
-    open: bool,
     pub window_handle: Option<WindowHandle<CommandView>>,
 }
 
@@ -27,27 +26,11 @@ impl CommandSpace {
             &hypr_entity,
             |this, _emitter, event: &HyprlandEvent, cx| match event {
                 HyprlandEvent::LeaderToggle => {
-                    if this.open {
-                        match this.window_handle {
-                            Some(window_handle) => {
-                                if let Err(err) = window_handle.update(cx, |_view, window, _cx| {
-                                    window.remove_window();
-                                }) {
-                                    tracing::error!(
-                                        "Failed to close command space window: {}",
-                                        err
-                                    );
-                                };
-                            }
-                            None => {
-                                tracing::error!("Window should not be None if open is true");
-                            }
-                        }
-                        this.open = false;
+                    if this.window_handle.is_some() {
+                        this.close(cx);
                     } else {
                         match open_command_view(cx) {
                             Ok(window_handle) => {
-                                this.open = true;
                                 this.window_handle = Some(window_handle);
                             }
                             Err(err) => {
@@ -62,8 +45,17 @@ impl CommandSpace {
         .detach();
 
         Self {
-            open: false,
             window_handle: None,
+        }
+    }
+
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        if let Some(window_handle) = self.window_handle.take() {
+            if let Err(err) = window_handle.update(cx, |_view, window, _cx| {
+                window.remove_window();
+            }) {
+                tracing::error!("Failed to close command space window: {}", err)
+            }
         }
     }
 }

@@ -4,4 +4,4 @@ Learning GPUI by building a hyprland shell.
 
 TODO:
 
-- Create app launcher
+- Add search filter to app launcher
