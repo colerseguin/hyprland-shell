@@ -1,8 +1,5 @@
 use freedesktop_desktop_entry::{DesktopEntry, Iter, default_paths, get_languages_from_env};
-use gpui::{
-    AnyView, AppContext, Context, Entity, EventEmitter, FocusHandle, Global, InteractiveElement,
-    KeyDownEvent, ParentElement, Render, Styled, Window, div, prelude::FluentBuilder, rgb,
-};
+use gpui::{Context, Entity, ParentElement, Render, Styled, div, prelude::FluentBuilder, rgb};
 use hyprland::dispatch::{Dispatch, DispatchType};
 
 use crate::{
@@ -20,6 +17,7 @@ enum LauncherFocus {
 pub struct AppLauncher {
     selected: usize,
     apps: Vec<DesktopEntry>,
+    filtered_apps: Vec<DesktopEntry>,
     locales: Vec<String>,
     scroll_offset: usize,
     focus: LauncherFocus,
@@ -33,6 +31,7 @@ impl AppLauncher {
             .entries(Some(&locales))
             .filter(|e| e.type_() == Some("Application") && !e.no_display() && !e.hidden())
             .collect();
+        let filtered_apps = apps.clone();
 
         let _subscription = cx
             .subscribe(
@@ -62,14 +61,24 @@ impl AppLauncher {
                     LauncherFocus::Search => match event {
                         CommandKeyEvent::Character(c) => {
                             this.search_val.push_str(c);
+                            this.filter_applications();
+                            this.selected = 0;
+                            this.scroll_offset = 0;
                             cx.notify();
                         }
                         CommandKeyEvent::Backspace => {
                             this.search_val.pop();
+                            this.filter_applications();
+                            this.selected = 0;
+                            this.scroll_offset = 0;
                             cx.notify();
                         }
                         CommandKeyEvent::Space => {
                             this.search_val.push(' ');
+                            this.filter_applications();
+                            this.selected = 0;
+                            this.scroll_offset = 0;
+                            cx.notify();
                         }
                         CommandKeyEvent::Escape => {
                             this.focus = LauncherFocus::List;
@@ -83,6 +92,7 @@ impl AppLauncher {
         Self {
             selected: 0,
             apps,
+            filtered_apps,
             locales,
             scroll_offset: 0,
             focus: LauncherFocus::List,
@@ -91,18 +101,21 @@ impl AppLauncher {
     }
 
     pub fn select_next(&mut self) {
-        if self.apps.is_empty() {
+        if self.filtered_apps.is_empty() {
             return;
         }
-        self.selected = (self.selected + 1) % self.apps.len();
+        self.selected = (self.selected + 1) % self.filtered_apps.len();
         self.ensure_selected_visible();
     }
 
     pub fn select_prev(&mut self) {
-        if self.apps.is_empty() {
+        if self.filtered_apps.is_empty() {
             return;
         }
-        self.selected = self.selected.checked_sub(1).unwrap_or(self.apps.len() - 1);
+        self.selected = self
+            .selected
+            .checked_sub(1)
+            .unwrap_or(self.filtered_apps.len() - 1);
         self.ensure_selected_visible();
     }
 
@@ -114,24 +127,26 @@ impl AppLauncher {
         }
     }
 
-    pub fn filter_applications(&self, app: &DesktopEntry) -> bool {
-        let name = app
-            .name(&self.locales)
-            .map(|n| n.into_owned())
-            .unwrap_or_else(|| app.appid.clone());
+    pub fn filter_applications(&mut self) {
+        self.filtered_apps = Vec::new();
 
-        if name
-            .to_uppercase()
-            .contains(&self.search_val.clone().to_uppercase())
-        {
-            return true;
-        } else {
-            return false;
-        };
+        for app in &self.apps {
+            let name = app
+                .name(&self.locales)
+                .map(|n| n.into_owned())
+                .unwrap_or_else(|| app.appid.clone());
+
+            if name
+                .to_uppercase()
+                .contains(&self.search_val.to_uppercase())
+            {
+                self.filtered_apps.push(app.clone());
+            }
+        }
     }
 
     pub fn launched_selected(&self) -> bool {
-        let Some(app) = self.apps.get(self.selected) else {
+        let Some(app) = self.filtered_apps.get(self.selected) else {
             return false;
         };
         let Some(raw) = app.exec() else {
@@ -188,8 +203,8 @@ impl AppLauncher {
 impl Render for AppLauncher {
     fn render(
         &mut self,
-        window: &mut gpui::Window,
-        cx: &mut Context<Self>,
+        _window: &mut gpui::Window,
+        _cx: &mut Context<Self>,
     ) -> impl gpui::IntoElement {
         div()
             .flex()
@@ -198,16 +213,16 @@ impl Render for AppLauncher {
             .justify_center()
             .child(
                 div()
-                    .child(format!(": {}", self.search_val))
+                    .child(format!(" : {}", self.search_val))
                     .border_2()
+                    .text_color(rgb(0xd3c6aa))
                     .border_color(rgb(0xd3c6aa)),
             )
             .children(
-                self.apps
+                self.filtered_apps
                     .iter()
                     .enumerate()
                     .skip(self.scroll_offset)
-                    .filter(|(_, app)| self.filter_applications(app))
                     .take(VISIBLE_APPS)
                     .map(|(i, app)| {
                         let name = app

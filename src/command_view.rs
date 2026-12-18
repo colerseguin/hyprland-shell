@@ -3,7 +3,7 @@ use gpui::{
     KeyDownEvent, ParentElement, Render, Styled, Window, div, rgb,
 };
 
-use crate::app_launcher::AppLauncher;
+use crate::{app_launcher::AppLauncher, workspace_view::WorkspaceView};
 
 pub struct CommandMenu {
     options: Vec<(&'static str, &'static str)>,
@@ -18,10 +18,16 @@ impl CommandMenu {
                 |_this, emitter, event: &CommandKeyEvent, cx| {
                     if let CommandKeyEvent::Character(c) = event {
                         match c.as_str() {
-                            "w" => println!("workspaces!"),
+                            "w" => emitter.update(cx, |view, cx| {
+                                let cmd_entity = cx.entity();
+                                let workspace_entity =
+                                    cx.new(|cx| WorkspaceView::new(cx, cmd_entity));
+                                view.view_entity = workspace_entity.into();
+                                cx.notify();
+                            }),
                             "a" => emitter.update(cx, |view, cx| {
-                                let entity = cx.entity();
-                                let launcher = cx.new(|cx| AppLauncher::new(cx, entity));
+                                let cmd_entity = cx.entity();
+                                let launcher = cx.new(|cx| AppLauncher::new(cx, cmd_entity));
                                 view.view_entity = launcher.into();
                                 cx.notify();
                             }),

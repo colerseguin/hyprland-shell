@@ -40,6 +40,7 @@ pub enum HyprlandEvent {
     ActiveWorkspace(WorkspaceEventData),
     ActiveClient(Option<WindowEventData>),
     LeaderToggle,
+    LayerClosed(String),
     None,
 }
 
@@ -71,6 +72,7 @@ where
                 let mapped_event = match event {
                     Event::WorkspaceChanged(data) => HyprlandEvent::ActiveWorkspace(data),
                     Event::ActiveWindowChanged(data) => HyprlandEvent::ActiveClient(data),
+                    Event::LayerClosed(namespace) => HyprlandEvent::LayerClosed(namespace),
                     Event::Unknown(data) => {
                         if data.args == "toggle-shell-menu".to_string() {
                             HyprlandEvent::LeaderToggle

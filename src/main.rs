@@ -16,6 +16,7 @@ mod command_space;
 mod command_view;
 mod hyprland;
 mod state;
+mod workspace_view;
 
 fn main() {
     // Make sure application is running on Linux with Wayland

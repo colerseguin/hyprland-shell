@@ -4,4 +4,4 @@ Learning GPUI by building a hyprland shell.
 
 TODO:
 
-- Add search filter to app launcher
+- Add feature to move clients between workspaces
