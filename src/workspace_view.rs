@@ -2,7 +2,7 @@ use gpui::{Context, Entity, ParentElement, Render, Styled, div, prelude::FluentB
 use hyprland::{
     data::{Client, Clients, Workspace, Workspaces},
     dispatch::Dispatch,
-    shared::{HyprData, HyprDataActive, HyprDataVec},
+    shared::{HyprData, HyprDataActive, HyprDataActiveOptional, HyprDataVec},
 };
 
 use crate::{
@@ -14,6 +14,8 @@ pub struct WorkspaceView {
     workspaces: Workspaces,
     selected_workspace: usize,
     clients: Vec<Client>,
+    selected_client: usize,
+    selected_clients: Vec<Client>,
 }
 
 impl WorkspaceView {
@@ -29,6 +31,8 @@ impl WorkspaceView {
                 clients.push(client);
             }
         }
+
+        let selected_clients = Vec::<Client>::new();
 
         let _subscription = cx
             .subscribe(
@@ -52,8 +56,37 @@ impl WorkspaceView {
                                 this.filter_workspace_clients();
                                 cx.notify();
                             }
+                            "j" => {
+                                this.select_next_client();
+                                cx.notify();
+                            }
+                            "k" => {
+                                this.select_prev_client();
+                                cx.notify();
+                            }
                             _ => {}
                         }
+                    }
+                    CommandKeyEvent::Enter => {
+                        let workspace_id = Workspace::get_active().unwrap().id;
+
+                        for client in &this.selected_clients {
+                            this.move_selected_to_workspace(client.pid, workspace_id);
+                        }
+
+                        let cmd_space_entity = get_command_space_global(cx);
+                        cmd_space_entity.update(cx, |cmd_space, cx| cmd_space.close(cx));
+                    }
+                    CommandKeyEvent::Space => {
+                        let active = &this.clients[this.selected_client];
+                        let client = this.selected_clients.iter().find(|c| c.pid == active.pid);
+
+                        if client.is_some() {
+                            this.remove_selected_client();
+                        } else {
+                            this.add_selected_client();
+                        }
+                        cx.notify();
                     }
                     _ => {}
                 },
@@ -64,6 +97,8 @@ impl WorkspaceView {
             workspaces,
             selected_workspace: 0,
             clients,
+            selected_client: 0,
+            selected_clients,
         }
     }
 
@@ -111,6 +146,65 @@ impl WorkspaceView {
             }
         }
     }
+
+    pub fn select_next_client(&mut self) {
+        let len = self.clients.len();
+
+        if len == 0 {
+            return;
+        }
+
+        if self.selected_client == len - 1 {
+            self.selected_client = 0;
+        } else {
+            self.selected_client += 1;
+        }
+    }
+
+    pub fn select_prev_client(&mut self) {
+        let len = self.clients.len();
+
+        if len == 0 {
+            return;
+        }
+
+        if self.selected_client == 0 {
+            self.selected_client = len - 1;
+        } else {
+            self.selected_client -= 1;
+        }
+    }
+
+    pub fn add_selected_client(&mut self) {
+        let client = self.clients[self.selected_client].clone();
+
+        self.selected_clients.push(client);
+    }
+
+    pub fn remove_selected_client(&mut self) {
+        let original = self.selected_clients.clone();
+        let selected_client = &self.clients[self.selected_client];
+        self.selected_clients = original
+            .into_iter()
+            .filter(|c| c.pid != selected_client.pid)
+            .collect();
+    }
+
+    pub fn move_selected_to_workspace(&self, client_pid: i32, workspace_id: i32) {
+        let lua = format!(
+            "hl.dsp.window.move({{ workspace = {}, window = \"pid:\" .. {} }})",
+            workspace_id, client_pid
+        );
+
+        if let Err(err) = Dispatch::call(hyprland::dispatch::DispatchType::Custom(&lua, "")) {
+            tracing::error!(
+                "Failed to move client wiht pid: {} to workspace {}\n{}",
+                client_pid,
+                workspace_id,
+                err
+            );
+        }
+    }
 }
 
 impl Render for WorkspaceView {
@@ -135,12 +229,22 @@ impl Render for WorkspaceView {
                 }),
             ))
             .child(
-                div().children(
-                    self.clients
+                div().children(self.clients.iter().enumerate().map(|(i, client)| {
+                    let is_selected = self
+                        .selected_clients
                         .iter()
-                        .enumerate()
-                        .map(|(i, client)| div().child(client.title.clone())),
-                ),
+                        .find(|c| c.pid == client.pid)
+                        .is_some();
+                    let title = match is_selected {
+                        true => format!("[x] {}", client.title.clone()),
+                        false => format!("[ ] {}", client.title.clone()),
+                    };
+
+                    div()
+                        .text_color(rgb(0xd3c6aa))
+                        .when(self.selected_client == i, |div| div.bg(rgb(0x475258)))
+                        .child(title)
+                })),
             )
     }
 }

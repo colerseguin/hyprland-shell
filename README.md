@@ -4,4 +4,6 @@ Learning GPUI by building a hyprland shell.
 
 TODO:
 
-- Add feature to move clients between workspaces
+- Add tests
+- Add wallpaper switcher
+- Add theme based on wallpaper
